@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'database/database_helper.dart';
 import 'theme/app_theme.dart';
 import 'screens/dashboard_screen.dart';
 import 'screens/trail_form_screen.dart';
@@ -7,7 +8,18 @@ import 'screens/hike_tracker_screen.dart';
 import 'screens/history_screen.dart';
 import 'screens/settings_screen.dart';
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+
+  final db = await DatabaseHelper.instance.database;
+
+  final tables = await db.rawQuery(
+    "SELECT name FROM sqlite_master WHERE type = 'table'",
+  );
+
+  debugPrint('BigFoot database initialized successfully.');
+  debugPrint('Database tables: $tables');
+
   runApp(const BigFootApp());
 }
 
@@ -34,14 +46,7 @@ class MainNavigationScreen extends StatefulWidget {
 
 class _MainNavigationScreenState extends State<MainNavigationScreen> {
   int _selectedIndex = 0;
-
-  final List<Widget> _screens = const [
-    DashboardScreen(),
-    TrailFormScreen(),
-    HikeTrackerScreen(),
-    HistoryScreen(),
-    SettingsScreen(),
-  ];
+  int _dashboardVersion = 0;
 
   final List<String> _titles = const [
     'BigFoot',
@@ -53,7 +58,18 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
 
   void _onDestinationSelected(int index) {
     setState(() {
+      if (index == 0 && _selectedIndex != 0) {
+        _dashboardVersion++;
+      }
+
       _selectedIndex = index;
+    });
+  }
+
+  void _onTrailSaved() {
+    setState(() {
+      _dashboardVersion++;
+      _selectedIndex = 0;
     });
   }
 
@@ -62,7 +78,16 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
     return Scaffold(
       appBar: AppBar(title: Text(_titles[_selectedIndex])),
       body: SafeArea(
-        child: IndexedStack(index: _selectedIndex, children: _screens),
+        child: IndexedStack(
+          index: _selectedIndex,
+          children: [
+            DashboardScreen(key: ValueKey(_dashboardVersion)),
+            TrailFormScreen(onSaved: _onTrailSaved),
+            const HikeTrackerScreen(),
+            const HistoryScreen(),
+            const SettingsScreen(),
+          ],
+        ),
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _selectedIndex,
