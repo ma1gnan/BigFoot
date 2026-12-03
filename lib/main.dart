@@ -47,6 +47,7 @@ class MainNavigationScreen extends StatefulWidget {
 class _MainNavigationScreenState extends State<MainNavigationScreen> {
   int _selectedIndex = 0;
   int _dashboardVersion = 0;
+  int _historyVersion = 0;
 
   final List<String> _titles = const [
     'BigFoot',
@@ -60,6 +61,10 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
     setState(() {
       if (index == 0 && _selectedIndex != 0) {
         _dashboardVersion++;
+      }
+
+      if (index == 3 && _selectedIndex != 3) {
+        _historyVersion++;
       }
 
       _selectedIndex = index;
@@ -84,7 +89,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
             DashboardScreen(key: ValueKey(_dashboardVersion)),
             TrailFormScreen(onSaved: _onTrailSaved),
             const HikeTrackerScreen(),
-            const HistoryScreen(),
+            HistoryScreen(key: ValueKey(_historyVersion)),
             const SettingsScreen(),
           ],
         ),

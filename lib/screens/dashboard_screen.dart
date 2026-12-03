@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../database/database_helper.dart';
 import '../models/trail.dart';
 import 'trail_form_screen.dart';
+import 'recommendation_screen.dart';
 
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key});
@@ -252,7 +253,21 @@ class _DashboardScreenState extends State<DashboardScreen> {
             label: const Text('Add Trail'),
           ),
 
-          const SizedBox(height: 24),
+          const SizedBox(height: 12),
+
+          ElevatedButton.icon(
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (context) => const RecommendationScreen(),
+                ),
+              );
+            },
+            icon: const Icon(Icons.auto_awesome),
+            label: const Text('AI Trail Recommendations'),
+          ),
+
+          const SizedBox(height: 12),
 
           const Text(
             'Explore Trails',
