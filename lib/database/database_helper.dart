@@ -11,6 +11,30 @@ class DatabaseHelper {
 
   static Database? _database;
 
+  String? _testDatabasePath;
+
+  // Configure an isolated database for automated testing.
+  Future<void> configureTestDatabase(String path) async {
+    await closeDatabase();
+    _testDatabasePath = path;
+  }
+
+  // Close the current database connection.
+  Future<void> closeDatabase() async {
+    final db = _database;
+
+    if (db != null) {
+      await db.close();
+      _database = null;
+    }
+  }
+
+  // Restore the normal application database configuration.
+  Future<void> resetDatabaseConfiguration() async {
+    await closeDatabase();
+    _testDatabasePath = null;
+  }
+
   Future<Database> get database async {
     if (_database != null) {
       return _database!;
@@ -21,9 +45,8 @@ class DatabaseHelper {
   }
 
   Future<Database> _initDatabase() async {
-    final databasePath = await getDatabasesPath();
-
-    final path = join(databasePath, 'bigfoot.db');
+    final path =
+        _testDatabasePath ?? join(await getDatabasesPath(), 'bigfoot.db');
 
     return openDatabase(
       path,
