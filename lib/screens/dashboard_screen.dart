@@ -4,6 +4,7 @@ import '../database/database_helper.dart';
 import '../models/trail.dart';
 import 'trail_form_screen.dart';
 import 'recommendation_screen.dart';
+import 'offline_map_screen.dart';
 
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key});
@@ -381,6 +382,21 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       const SizedBox(height: 8),
                       Text(trail.notes),
                     ],
+
+                    const SizedBox(height: 12),
+
+                    OutlinedButton.icon(
+                      onPressed: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (context) =>
+                                OfflineMapScreen(trail: trail),
+                          ),
+                        );
+                      },
+                      icon: const Icon(Icons.map_outlined),
+                      label: const Text('View Offline Map'),
+                    ),
 
                     const SizedBox(height: 8),
 

@@ -7,6 +7,8 @@ import '../database/database_helper.dart';
 import '../models/trail.dart';
 import '../models/hike_record.dart';
 import '../services/location_service.dart';
+import '../models/active_hike.dart';
+import '../services/active_hike_service.dart';
 
 class HikeTrackerScreen extends StatefulWidget {
   const HikeTrackerScreen({super.key});
@@ -15,9 +17,90 @@ class HikeTrackerScreen extends StatefulWidget {
   State<HikeTrackerScreen> createState() => _HikeTrackerScreenState();
 }
 
-class _HikeTrackerScreenState extends State<HikeTrackerScreen> {
+class _HikeTrackerScreenState extends State<HikeTrackerScreen>
+    with WidgetsBindingObserver {
   final _database = DatabaseHelper.instance;
   final _locationService = LocationService();
+
+  final _activeHikeService = ActiveHikeService();
+  Timer? _saveTimer;
+  String? _startedAt;
+  String _storageStatus = 'No active hike saved';
+  Future<void> _storageQueue = Future<void>.value();
+  bool _completedPendingClear = false;
+  bool _snapshotBlocked = false;
+
+  Future<void> _enqueue(Future<void> Function() operation) {
+    final next = _storageQueue.then((_) => operation());
+    _storageQueue = next.then<void>(
+      (_) {},
+      onError: (Object error, StackTrace stack) {},
+    );
+    return next;
+  }
+
+  Future<void> _saveProgress() async {
+    if (!_isTracking ||
+        _completedPendingClear ||
+        _startedAt == null ||
+        _selectedTrailId == null) {
+      return;
+    }
+    final snapshot = ActiveHike(
+      trailId: _selectedTrailId!,
+      elapsedSeconds: _elapsed.inSeconds,
+      distanceMeters: _distanceMeters,
+      elevationMeters: _elevationMeters,
+      startedAt: _startedAt!,
+      updatedAt: DateTime.now().toUtc().toIso8601String(),
+    );
+    try {
+      await _enqueue(() => _activeHikeService.saveActiveHike(snapshot));
+      if (mounted) {
+        setState(
+          () => _storageStatus =
+              'Hike progress saved locally (${snapshot.elapsedSeconds}s)',
+        );
+      }
+      debugPrint(
+        'Active hike saved: ${snapshot.elapsedSeconds}s, ${snapshot.distanceMeters}m',
+      );
+    } catch (error) {
+      if (mounted) {
+        setState(
+          () => _storageStatus = 'Progress save failed. Retry by pausing.',
+        );
+      }
+      debugPrint('Active hike save error: $error');
+    }
+  }
+
+  void _startAutoSave() {
+    _saveTimer?.cancel();
+    _saveTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (mounted && _isTracking && !_isPaused && !_busy) {
+        unawaited(_saveProgress());
+      }
+    });
+  }
+
+  Future<void> _clearProgress() async {
+    _saveTimer?.cancel();
+    await _enqueue(_activeHikeService.clearActiveHike);
+    if (mounted) {
+      setState(() => _storageStatus = 'No active hike saved');
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      if (_isTracking && !_busy && !_isPaused) {
+        unawaited(_pauseHike());
+      }
+    }
+  }
 
   List<Trail> _trails = [];
   int? _selectedTrailId;
@@ -26,6 +109,9 @@ class _HikeTrackerScreenState extends State<HikeTrackerScreen> {
   StreamSubscription<Position>? _positionSubscription;
 
   final Stopwatch _stopwatch = Stopwatch();
+  int _restoredSeconds = 0;
+  Duration get _elapsed =>
+      Duration(seconds: _restoredSeconds) + _stopwatch.elapsed;
 
   Position? _previousPosition;
 
@@ -46,6 +132,7 @@ class _HikeTrackerScreenState extends State<HikeTrackerScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _loadTrails();
   }
 
@@ -58,25 +145,59 @@ class _HikeTrackerScreenState extends State<HikeTrackerScreen> {
 
     try {
       final trails = await _database.getTrails();
-
+      ActiveHike? snapshot;
+      String? problem;
+      try {
+        snapshot = await _activeHikeService.loadActiveHike();
+        if (snapshot != null && await _alreadyCompleted(snapshot.startedAt)) {
+          await _clearProgress();
+          snapshot = null;
+        }
+        if (snapshot != null && !trails.any((t) => t.id == snapshot!.trailId)) {
+          problem =
+              'Saved trail no longer exists. Reset to discard the session.';
+        }
+      } catch (error) {
+        problem = 'Unable to restore saved session. Refresh to retry or Reset to discard.';
+        debugPrint('Restore error: $error');
+      }
       if (!mounted) return;
-
+      final restored = snapshot;
       setState(() {
         _trails = trails;
-
-        if (!_trails.any((trail) => trail.id == _selectedTrailId)) {
-          _selectedTrailId = trails.isNotEmpty ? trails.first.id : null;
-        }
-
+        _snapshotBlocked = problem != null;
+        _selectedTrailId = trails.any((t) => t.id == _selectedTrailId)
+            ? _selectedTrailId
+            : (trails.isEmpty ? null : trails.first.id);
         _status = trails.isEmpty
             ? 'Add a trail before starting a hike.'
             : 'Ready to start';
+        _storageStatus = problem ?? 'No active hike saved';
+        if (restored != null && problem == null) {
+          _selectedTrailId = restored.trailId;
+          _startedAt = restored.startedAt;
+          _restoredSeconds = restored.elapsedSeconds;
+          _stopwatch.stop();
+          _stopwatch.reset();
+          _distanceMeters = restored.distanceMeters;
+          _elevationMeters = restored.elevationMeters;
+          _previousPosition = null;
+          _isTracking = true;
+          _isPaused = true;
+          _status = 'Unfinished hike restored. Hike paused.';
+          _storageStatus =
+              'Restored saved progress (${restored.elapsedSeconds}s)';
+          debugPrint(
+            'Active hike restored: ${restored.elapsedSeconds}s, ${restored.distanceMeters}m',
+          );
+        }
       });
     } catch (error) {
       if (!mounted) return;
 
       setState(() {
         _status = 'Unable to load trails.';
+        _snapshotBlocked = true;
       });
 
       debugPrint('Load trails error: $error');
@@ -173,12 +294,14 @@ class _HikeTrackerScreenState extends State<HikeTrackerScreen> {
           _previousPosition = null;
           _status = 'GPS disconnected. Hike paused.';
         });
+        _saveTimer?.cancel();
+        unawaited(_saveProgress());
       },
     );
   }
 
   Future<void> _startHike() async {
-    if (_selectedTrailId == null || _isTracking || _busy) {
+    if (_selectedTrailId == null || _isTracking || _busy || _snapshotBlocked) {
       return;
     }
 
@@ -201,12 +324,14 @@ class _HikeTrackerScreenState extends State<HikeTrackerScreen> {
       setState(() {
         _distanceMeters = 0;
         _elevationMeters = 0;
+        _startedAt = DateTime.now().toUtc().toIso8601String();
 
         _previousPosition = position.accuracy <= 30 ? position : null;
 
         _isTracking = true;
         _isPaused = false;
 
+        _restoredSeconds = 0;
         _stopwatch.reset();
         _stopwatch.start();
 
@@ -215,6 +340,8 @@ class _HikeTrackerScreenState extends State<HikeTrackerScreen> {
 
       _startTimer();
       _startLocationTracking();
+      await _saveProgress();
+      _startAutoSave();
     } catch (error) {
       if (!mounted) return;
 
@@ -253,9 +380,15 @@ class _HikeTrackerScreenState extends State<HikeTrackerScreen> {
     _stopwatch.stop();
     _timer?.cancel();
 
-    await _positionSubscription?.cancel();
+    _saveTimer?.cancel();
+    try {
+      await _positionSubscription?.cancel();
+    } catch (error) {
+      debugPrint('GPS cancel error: $error');
+    }
     _positionSubscription = null;
     _previousPosition = null;
+    await _saveProgress();
 
     if (!mounted) return;
 
@@ -265,7 +398,7 @@ class _HikeTrackerScreenState extends State<HikeTrackerScreen> {
   }
 
   Future<void> _resumeHike() async {
-    if (!_isTracking || !_isPaused || _busy) {
+    if (!_isTracking || !_isPaused || _busy || _completedPendingClear) {
       return;
     }
 
@@ -292,6 +425,8 @@ class _HikeTrackerScreenState extends State<HikeTrackerScreen> {
       _stopwatch.start();
       _startTimer();
       _startLocationTracking();
+      await _saveProgress();
+      _startAutoSave();
     } catch (error) {
       if (!mounted) return;
 
@@ -310,12 +445,61 @@ class _HikeTrackerScreenState extends State<HikeTrackerScreen> {
     }
   }
 
+  Future<void> _ensureCompletionLedger() async {
+    final db = await _database.database;
+    await db.execute(
+      'CREATE TABLE IF NOT EXISTS completed_hike_sessions (session_id TEXT PRIMARY KEY, hike_id INTEGER NOT NULL)',
+    );
+  }
+
+  Future<bool> _alreadyCompleted(String sessionId) async {
+    await _ensureCompletionLedger();
+    final db = await _database.database;
+    final rows = await db.query(
+      'completed_hike_sessions',
+      where: 'session_id = ?',
+      whereArgs: [sessionId],
+      limit: 1,
+    );
+    return rows.isNotEmpty;
+  }
+
+  Future<int> _insertCompletedOnce(HikeRecord hike, String sessionId) async {
+    await _ensureCompletionLedger();
+    final db = await _database.database;
+    return db.transaction((txn) async {
+      final rows = await txn.query(
+        'completed_hike_sessions',
+        where: 'session_id = ?',
+        whereArgs: [sessionId],
+        limit: 1,
+      );
+      if (rows.isNotEmpty) {
+        return rows.first['hike_id'] as int;
+      }
+      final id = await txn.insert('hike_records', {
+        'trailId': hike.trailId,
+        'distance': hike.distance,
+        'durationSeconds': hike.durationSeconds,
+        'elevationGain': hike.elevationGain,
+        'completedAt': hike.completedAt,
+        'notes': hike.notes,
+        'rating': hike.rating,
+      });
+      await txn.insert('completed_hike_sessions', {
+        'session_id': sessionId,
+        'hike_id': id,
+      });
+      return id;
+    });
+  }
+
   Future<void> _finishHike() async {
     if (!_isTracking || _selectedTrailId == null || _busy) {
       return;
     }
 
-    if (_stopwatch.elapsed.inSeconds < 1) {
+    if (_elapsed.inSeconds < 1) {
       _showMessage('Record at least one second before finishing.');
       return;
     }
@@ -334,39 +518,41 @@ class _HikeTrackerScreenState extends State<HikeTrackerScreen> {
       _positionSubscription = null;
       _previousPosition = null;
 
-      final hike = HikeRecord(
-        trailId: _selectedTrailId!,
-        distance: _distanceMiles,
-        durationSeconds: _stopwatch.elapsed.inSeconds,
-        elevationGain: _elevationFeet,
-        completedAt: DateTime.now().toUtc().toIso8601String(),
-        notes: '',
-        rating: 0,
-      );
+      _saveTimer?.cancel();
+      if (!_completedPendingClear) {
+        await _saveProgress();
+        final hike = HikeRecord(
+          trailId: _selectedTrailId!,
+          distance: _distanceMiles,
+          durationSeconds: _elapsed.inSeconds,
+          elevationGain: _elevationFeet,
+          completedAt: DateTime.now().toUtc().toIso8601String(),
+          notes: '',
+          rating: 0,
+        );
 
-      final hikeId = await _database.insertHike(hike);
-
+        final hikeId = await _insertCompletedOnce(hike, _startedAt!);
+        _completedPendingClear = true;
+        debugPrint('Saved hike ID: $hikeId');
+      }
+      await _clearProgress();
+      _completedPendingClear = false;
+      _startedAt = null;
       if (!mounted) return;
-
       setState(() {
         _isTracking = false;
         _isPaused = false;
         _status = 'Hike saved successfully!';
       });
-
-      _showMessage('Hike #$hikeId saved successfully!');
-
-      debugPrint('Saved hike ID: $hikeId');
-      debugPrint('Trail ID: ${hike.trailId}');
-      debugPrint('Distance: ${hike.distance} miles');
-      debugPrint('Duration: ${hike.durationSeconds} seconds');
-      debugPrint('Elevation: ${hike.elevationGain} feet');
+      _showMessage('Hike saved successfully!');
     } catch (error) {
       if (!mounted) return;
 
       setState(() {
         _isPaused = true;
-        _status = 'Unable to save. Retry Finish Hike.';
+        _status = _completedPendingClear
+            ? 'Hike saved. Retry Finish to clear snapshot.'
+            : 'Unable to save. Retry Finish Hike.';
       });
 
       _showMessage('Unable to save hike.');
@@ -382,9 +568,9 @@ class _HikeTrackerScreenState extends State<HikeTrackerScreen> {
   }
 
   Future<void> _resetHike() async {
-    if (_busy) return;
+    if (_busy || _completedPendingClear) return;
 
-    if (_isTracking) {
+    if (_isTracking || _snapshotBlocked) {
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (dialogContext) {
@@ -417,20 +603,35 @@ class _HikeTrackerScreenState extends State<HikeTrackerScreen> {
 
     setState(() {
       _busy = true;
-      _isTracking = false;
-      _isPaused = false;
+      _isPaused = true;
     });
 
+    _saveTimer?.cancel();
     _timer?.cancel();
     _stopwatch.stop();
+    try {
+      await _positionSubscription?.cancel();
+      _positionSubscription = null;
+      await _clearProgress();
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _status = 'Unable to reset. Retry Reset Hike.';
+        });
+      }
+      return;
+    }
     _stopwatch.reset();
-
-    await _positionSubscription?.cancel();
-    _positionSubscription = null;
+    _restoredSeconds = 0;
+    _startedAt = null;
 
     if (!mounted) return;
 
     setState(() {
+      _isTracking = false;
+      _isPaused = false;
+      _snapshotBlocked = false;
       _distanceMeters = 0;
       _elevationMeters = 0;
       _previousPosition = null;
@@ -446,6 +647,8 @@ class _HikeTrackerScreenState extends State<HikeTrackerScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _saveTimer?.cancel();
     _timer?.cancel();
     _stopwatch.stop();
     _positionSubscription?.cancel();
@@ -536,10 +739,17 @@ class _HikeTrackerScreenState extends State<HikeTrackerScreen> {
 
           const SizedBox(height: 16),
 
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.save),
+              title: Text(_storageStatus),
+            ),
+          ),
+          const SizedBox(height: 12),
           TrackerStatCard(
             icon: Icons.timer,
             label: 'Elapsed Time',
-            value: _formatTime(_stopwatch.elapsed),
+            value: _formatTime(_elapsed),
           ),
 
           Row(
@@ -573,14 +783,16 @@ class _HikeTrackerScreenState extends State<HikeTrackerScreen> {
 
           if (!_isTracking)
             ElevatedButton.icon(
-              onPressed: _busy || _selectedTrailId == null ? null : _startHike,
+              onPressed: _busy || _snapshotBlocked || _selectedTrailId == null
+                  ? null
+                  : _startHike,
               icon: const Icon(Icons.play_arrow),
               label: const Text('Start Hike'),
             ),
 
           if (_isTracking) ...[
             ElevatedButton.icon(
-              onPressed: _busy
+              onPressed: _busy || _completedPendingClear
                   ? null
                   : _isPaused
                   ? _resumeHike
@@ -601,7 +813,7 @@ class _HikeTrackerScreenState extends State<HikeTrackerScreen> {
           const SizedBox(height: 12),
 
           OutlinedButton.icon(
-            onPressed: _busy ? null : _resetHike,
+            onPressed: _busy || _completedPendingClear ? null : _resetHike,
             icon: const Icon(Icons.restart_alt),
             label: const Text('Reset Hike'),
           ),
