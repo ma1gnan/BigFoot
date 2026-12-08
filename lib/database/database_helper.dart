@@ -45,8 +45,8 @@ class DatabaseHelper {
   }
 
   Future<Database> _initDatabase() async {
-    final path =
-        _testDatabasePath ?? join(await getDatabasesPath(), 'bigfoot.db');
+    final path = _testDatabasePath ?? 
+      join(await getDatabasesPath(), 'bigfoot.db');
 
     return openDatabase(
       path,
