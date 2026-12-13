@@ -48,4 +48,45 @@ class AppTheme {
       ),
     );
   }
+  static ThemeData get darkTheme {
+    final scheme = ColorScheme.fromSeed(
+      seedColor: forestGreen,
+      brightness: Brightness.dark,
+      primary: sageGreen,
+      secondary: const Color(0xFF74C69D),
+      surface: const Color(0xFF18251E),
+    );
+    return ThemeData(
+      useMaterial3: true,
+      colorScheme: scheme,
+      scaffoldBackgroundColor: const Color(0xFF121C17),
+      appBarTheme: const AppBarTheme(
+        backgroundColor: Color(0xFF203C2C),
+        foregroundColor: Colors.white,
+        centerTitle: true,
+      ),
+      cardTheme: CardThemeData(
+        color: const Color(0xFF24362B),
+        elevation: 2,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      ),
+      elevatedButtonTheme: ElevatedButtonThemeData(
+        style: ElevatedButton.styleFrom(
+          backgroundColor: sageGreen,
+          foregroundColor: darkText,
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        ),
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: const Color(0xFF24362B),
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+      ),
+      navigationBarTheme: const NavigationBarThemeData(
+        backgroundColor: Color(0xFF18251E),
+        indicatorColor: Color(0xFF365B46),
+      ),
+    );
+  }
 }

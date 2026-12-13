@@ -3,6 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/user_preferences.dart';
 
 class PreferencesService {
+  static const String _themeKey = 'theme_mode';
   static const String _nameKey = 'adventurer_name';
 
   static const String _experienceKey = 'experience_level';
@@ -30,7 +31,11 @@ class PreferencesService {
 
     final minutes = prefs.getInt(_minutesKey) ?? defaults.availableMinutes;
 
+    final theme = prefs.getString(_themeKey);
+
     return UserPreferences(
+      themeMode: ['light', 'dark', 'system'].contains(theme)
+          ? theme! : defaults.themeMode,
       adventurerName: prefs.getString(_nameKey) ?? defaults.adventurerName,
 
       experienceLevel:
@@ -59,6 +64,7 @@ class PreferencesService {
     final prefs = await SharedPreferences.getInstance();
 
     final results = await Future.wait<bool>([
+      prefs.setString(_themeKey, settings.themeMode),
       prefs.setString(_nameKey, settings.adventurerName),
 
       prefs.setString(_experienceKey, settings.experienceLevel),
