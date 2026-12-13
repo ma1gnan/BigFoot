@@ -4,7 +4,8 @@ import '../models/user_preferences.dart';
 import '../services/preferences_service.dart';
 
 class SettingsScreen extends StatefulWidget {
-  const SettingsScreen({super.key});
+  const SettingsScreen({super.key, this.onThemeChanged});
+  final ValueChanged<String>? onThemeChanged;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -21,6 +22,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   final _contactPhoneController = TextEditingController();
 
+  String _themeMode = 'light';
   String _experienceLevel = 'Beginner';
   String _preferredDifficulty = 'Easy';
 
@@ -68,6 +70,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   void _applyPreferences(UserPreferences settings) {
+    _themeMode = settings.themeMode;
     _nameController.text = settings.adventurerName;
 
     _experienceLevel = settings.experienceLevel;
@@ -99,6 +102,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     });
 
     final settings = UserPreferences(
+      themeMode: _themeMode,
       adventurerName: _nameController.text.trim(),
 
       experienceLevel: _experienceLevel,
@@ -121,6 +125,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
       if (!mounted) return;
 
+      widget.onThemeChanged?.call(settings.themeMode);
       _showMessage('Preferences saved successfully!');
 
       debugPrint('BigFoot preferences saved.');
@@ -193,6 +198,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
       _formKey.currentState?.clearError();
 
+      widget.onThemeChanged?.call('light');
       _showMessage('Default preferences restored.');
     } catch (error) {
       if (!mounted) return;
@@ -285,6 +291,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 'Personalize your hiking experience.',
                 textAlign: TextAlign.center,
               ),
+
+              _sectionTitle('Appearance'),
+              DropdownButtonFormField<String>(
+                key: ValueKey('appearance-$_themeMode'),
+                initialValue: _themeMode,
+                decoration: const InputDecoration(
+                  labelText: 'App Theme',
+                  prefixIcon: Icon(Icons.brightness_6),
+                ),
+                items: const [
+                  DropdownMenuItem(value: 'light', child: Text('Light Mode')),
+                  DropdownMenuItem(value: 'dark', child: Text('Dark Mode')),
+                  DropdownMenuItem(value: 'system', child: Text('System Default')),
+                ],
+                onChanged: _saving ? null : (value) {
+                  if (value == null) return;
+                  setState(() => _themeMode = value);
+                },
+              ),
+              const SizedBox(height: 8),
+              const Text('Select an appearance, then tap Save Preferences to apply it.'),
 
               _sectionTitle('Personal Information'),
 

@@ -1,4 +1,5 @@
 class UserPreferences {
+  final String themeMode;
   final String adventurerName;
   final String experienceLevel;
   final String preferredDifficulty;
@@ -9,6 +10,7 @@ class UserPreferences {
   final String emergencyContactPhone;
 
   const UserPreferences({
+    this.themeMode = 'light',
     this.adventurerName = 'Adventurer',
     this.experienceLevel = 'Beginner',
     this.preferredDifficulty = 'Easy',

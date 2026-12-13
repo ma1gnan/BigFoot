@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'database/database_helper.dart';
 import 'theme/app_theme.dart';
+import 'services/preferences_service.dart';
 import 'screens/dashboard_screen.dart';
 import 'screens/trail_form_screen.dart';
 import 'screens/hike_tracker_screen.dart';
@@ -20,11 +21,25 @@ Future<void> main() async {
   debugPrint('BigFoot database initialized successfully.');
   debugPrint('Database tables: $tables');
 
-  runApp(const BigFootApp());
+  String mode = 'light';
+  try {
+    mode = (await PreferencesService().loadPreferences()).themeMode;
+  } catch (error) {
+    debugPrint('Unable to load appearance: $error');
+  }
+  runApp(BigFootApp(initialThemeMode: mode));
 }
 
-class BigFootApp extends StatelessWidget {
-  const BigFootApp({super.key});
+class BigFootApp extends StatefulWidget {
+  const BigFootApp({super.key, this.initialThemeMode = 'light'});
+  final String initialThemeMode;
+
+  @override
+  State<BigFootApp> createState() => _BigFootAppState();
+}
+
+class _BigFootAppState extends State<BigFootApp> {
+  late String _mode = widget.initialThemeMode;
 
   @override
   Widget build(BuildContext context) {
@@ -32,13 +47,22 @@ class BigFootApp extends StatelessWidget {
       title: 'BigFoot',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,
-      home: const MainNavigationScreen(),
+      darkTheme: AppTheme.darkTheme,
+      themeMode: switch (_mode) {
+        'dark' => ThemeMode.dark,
+        'system' => ThemeMode.system,
+        _ => ThemeMode.light,
+      },
+      home: MainNavigationScreen(onThemeChanged: (mode) {
+        setState(() => _mode = mode);
+      }),
     );
   }
 }
 
 class MainNavigationScreen extends StatefulWidget {
-  const MainNavigationScreen({super.key});
+  const MainNavigationScreen({super.key, this.onThemeChanged});
+  final ValueChanged<String>? onThemeChanged;
 
   @override
   State<MainNavigationScreen> createState() => _MainNavigationScreenState();
@@ -90,7 +114,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
             TrailFormScreen(onSaved: _onTrailSaved),
             const HikeTrackerScreen(),
             HistoryScreen(key: ValueKey(_historyVersion)),
-            const SettingsScreen(),
+            SettingsScreen(onThemeChanged: widget.onThemeChanged),
           ],
         ),
       ),
